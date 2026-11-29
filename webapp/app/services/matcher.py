@@ -33,6 +33,7 @@ DEFAULT_LINE_TOTAL_TOLERANCE = 0.01  # € on per-line amount
 # Upper bound for every tolerance. A tolerance this wide already makes the
 # check meaningless; above it the match would pass almost anything.
 MAX_TOLERANCE = 100.0
+MAX_AMOUNT = 1e12
 
 # Float noise allowance, so 3 × 0.10 equals 0.30 even with a zero tolerance.
 _EPS = 1e-9
@@ -54,6 +55,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
     "missing_po_ref":        "{doc} bevat geen PO-referentie.",
     "missing_supplier":      "{doc} bevat geen leveranciersnaam.",
     "missing_total":         "{doc} bevat geen documenttotaal en geen regeltotalen.",
+    "invalid_total":         "{doc} bevat geen geldig niet-negatief documenttotaal.",
     "po_ref_grn_differs":    "PO-referentie op goederenontvangst wijkt af: '{grn_po}' vs PO '{po_num}'.",
     "po_ref_inv_differs":    "PO-referentie op factuur wijkt af: '{inv_po}' vs PO '{po_num}'.",
     "supplier_inconsistent": "Leveranciernaam is niet consistent tussen documenten: {names}.",
@@ -64,6 +66,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
     "line_missing_inv":      "Regel ontbreekt op de factuur.",
     "line_missing_grn":      "Regel ontbreekt op de goederenontvangst.",
     "value_missing":         "{doc}: {field} ontbreekt of is geen geldig getal.",
+    "amount_out_of_range":   "{doc}: {field} moet een eindig getal tussen 0 en 10^12 zijn.",
     "line_arithmetic":       "{doc}: aantal × stukprijs ({qty} × {price} = {expected}) komt niet overeen met regeltotaal {total}.",
     "dup_price_differs":     "{doc}: artikel staat op meerdere regels met verschillende stukprijzen: {prices}.",
     "qty_billed_vs_po":      "Gefactureerd aantal wijkt af van PO: {inv_qty} vs {po_qty}.",
@@ -84,6 +87,7 @@ _HEADER_FAIL_KEYS = frozenset({
     "missing_po_ref",
     "missing_supplier",
     "missing_total",
+    "invalid_total",
     "po_ref_grn_differs",
     "po_ref_inv_differs",
     "supplier_inconsistent",
@@ -311,15 +315,19 @@ def _check_header(po, grn, inv, msgs: dict[str, str],
     if len({" ".join(s.casefold().split()) for s in suppliers}) > 1:
         add("supplier_inconsistent", names=" / ".join(suppliers))
 
-    # Totals: the PO and invoice need one, and a stated total must agree with
-    # the lines in the same document.
-    for d, fallback in ((po, "PO"), (inv, "INVOICE")):
+    # A GRN can omit its total. Every supplied total must be a valid amount,
+    # with the same upper bound as the parser on directly stated values.
+    for d, fallback in ((po, "PO"), (grn, "GRN"), (inv, "INVOICE")):
         total = _finite(d.get("total"))
-        if total is None:
-            add("missing_total", doc=doc(d, fallback))
+        if d.get("total") is None:
+            if fallback != "GRN":
+                add("missing_total", doc=doc(d, fallback))
+            continue
+        if total is None or total < 0 or (d.get("total_stated") and total > MAX_AMOUNT):
+            add("invalid_total", doc=doc(d, fallback))
             continue
         lines_sum = _finite(d.get("lines_sum"))
-        if d.get("total_stated") and lines_sum is not None \
+        if fallback != "GRN" and d.get("total_stated") and lines_sum is not None \
                 and abs(total - lines_sum) > total_tolerance + _EPS:
             add("total_vs_lines", doc=doc(d, fallback),
                 total=_eur(total), lines_sum=_eur(lines_sum))
@@ -354,6 +362,10 @@ def _index_lines(
         qty = _num(line, "quantity")
         price = _num(line, "unit_price")
         total = _num(line, "line_total")
+        for field_name, value in (("quantity", qty), ("unit_price", price), ("line_total", total)):
+            if line.get(field_name) is not None and (value is None or not 0 <= value <= MAX_AMOUNT):
+                issues.setdefault(key, []).append(("FAIL", msgs["amount_out_of_range"].format(
+                    doc=doc, field=msgs[f"field_{field_name}"])))
         if qty is not None and price is not None and total is not None:
             expected = round(qty * price, 2)
             if abs(expected - total) > tol["line_total"] + _EPS:

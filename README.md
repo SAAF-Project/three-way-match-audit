@@ -57,7 +57,7 @@ Open http://127.0.0.1:8000 and run a demo with the synthetic files in [`webapp/s
 - The legacy script `tools/scripts/generate_audit_report.py` produces hardcoded findings, names and conclusions that do not come from the input data. Do not use it for audit output (see `AUDIT-CRITERIA.md` CO-3).
 - `AUDIT-CRITERIA.md` lists the webapp's control objectives and acceptance criteria, each mapped to a test; CO-3.5 is still open.
 - The webapp accepts at most 1 MB and 5000 lines per file, rejects negative amounts (credit notes), and has no login or rate limiting. The full list of input checks is in [`webapp/README.md`](./webapp/README.md#invoercontrole-en-beveiliging).
-- The advisory result requires a complete provider response and one validated tool call. An incomplete response leaves the rule-based result and its audit trail available.
+- The advisory result requires one completed tool call and visible model JSON with explicit findings, patterns and numeric tolerances. Provider reasoning remains outside the audit narrative. An incomplete response leaves the rule-based result and its audit trail available.
 
 ## Guardrails
 

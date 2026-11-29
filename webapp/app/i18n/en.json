@@ -125,8 +125,10 @@
     "missing_po_ref": "{doc} has no PO reference.",
     "missing_supplier": "{doc} has no supplier name.",
     "missing_total": "{doc} has no document total and no line totals.",
+    "invalid_total": "{doc} has an invalid or negative document total.",
     "total_vs_lines": "{doc}: stated total {total} differs from the sum of the lines {lines_sum}.",
     "value_missing": "{doc}: {field} is missing or not a valid number.",
+    "amount_out_of_range": "{doc}: {field} must be a finite number between 0 and 10^12.",
     "line_arithmetic": "{doc}: quantity × unit price ({qty} × {price} = {expected}) does not equal the line total {total}.",
     "dup_price_differs": "{doc}: item appears on several lines with different unit prices: {prices}."
   }

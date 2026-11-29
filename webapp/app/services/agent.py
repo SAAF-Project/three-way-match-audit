@@ -91,9 +91,9 @@ class _Strict(BaseModel):
 
 
 class AiTolerances(_Strict):
-    price_tolerance: float = Field(ge=0, le=1)
-    qty_tolerance: float = Field(ge=0, le=1)
-    total_tolerance: float = Field(ge=0, le=1)
+    price_tolerance: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    qty_tolerance: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    total_tolerance: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
     rationale: str = Field(min_length=1, max_length=2000)
 
 
@@ -108,13 +108,33 @@ class Narrative(_Strict):
     summary: str = Field(min_length=1, max_length=2000)
     risk_level: Literal["HIGH", "MEDIUM", "LOW", "CLEAR"]
     ai_tolerances: AiTolerances
-    findings: list[Finding] = Field(default_factory=list, max_length=500)
-    patterns: list[str] = Field(default_factory=list, max_length=50)
+    findings: list[Finding] = Field(max_length=500)
+    patterns: list[str] = Field(max_length=50)
     overall_recommendation: str = Field(min_length=1, max_length=2000)
 
 
 class NarrativeRejected(ValueError):
     """The model's answer failed validation; the message says why."""
+
+
+def _visible_parts(content: Any) -> list:
+    """Separate provider reasoning from visible text or a supported action."""
+    if content.role != "model":
+        raise NarrativeRejected("expected a response from the model role")
+
+    metadata = {"thought", "thought_signature", "part_metadata"}
+    visible = []
+    for part in content.parts:
+        payload = {name for name in type(part).model_fields
+                   if name not in metadata and getattr(part, name) is not None}
+        if part.thought:
+            if payload != {"text"}:
+                raise NarrativeRejected("unexpected payload in a model thought")
+            continue
+        if payload not in ({"text"}, {"function_call"}):
+            raise NarrativeRejected("unexpected payload in a visible model response")
+        visible.append(part)
+    return visible
 
 
 def _clamp(v: Any, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -313,14 +333,19 @@ def run_audit_agent(
             if not content or not content.parts:
                 return {**sent, "status": "unavailable", "ai_report": ai_report,
                         "reason": "empty response from model"}
-            contents.append(content)
+            try:
+                visible = _visible_parts(content)
+            except NarrativeRejected as e:
+                return {**sent, "status": "rejected", "ai_report": ai_report, "reason": str(e)}
 
-            fc_parts = [p for p in content.parts if p.function_call is not None]
             if ai_report is None:
-                if len(fc_parts) != 1 or fc_parts[0].function_call.name != "three_way_match":
+                fc = visible[0].function_call if len(visible) == 1 else None
+                if fc is None or fc.name != "three_way_match":
                     return {**sent, "status": "rejected",
                             "reason": "expected exactly one three_way_match call before the narrative"}
-                fc = fc_parts[0].function_call
+                if fc.partial_args is not None or fc.will_continue is not None:
+                    return {**sent, "status": "rejected",
+                            "reason": "unsupported streaming metadata in three_way_match call"}
                 raw_args = fc.args or {}
                 if raw_args.keys() != user_args.keys() or any(
                     type(value) not in (int, float) or not math.isfinite(value)
@@ -338,14 +363,17 @@ def run_audit_agent(
                     "clamped_args": ai_args,
                     "overall_verdict": ai_report.get("result"),
                 })
+                # Replay the complete validated model turn so the SDK preserves its
+                # opaque thought signatures and the call/response association.
+                contents.append(content)
                 contents.append(types.Content(role="user", parts=[types.Part(
-                    function_response=types.FunctionResponse(name=fc.name, response=ai_report))]))
+                    function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=ai_report))]))
                 continue
-            if fc_parts:
+            if any(part.function_call is not None for part in visible):
                 return {**sent, "status": "rejected", "ai_report": ai_report,
                         "reason": "model attempted a second tool call"}
 
-            text = "".join(p.text for p in content.parts if getattr(p, "text", None))
+            text = "".join(part.text for part in visible)
             try:
                 narrative = validate_narrative(text, user_report, ai_report, ai_args)
             except NarrativeRejected as e:

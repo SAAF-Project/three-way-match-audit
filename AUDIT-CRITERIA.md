@@ -48,7 +48,7 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 **CO-3**
 - [code] CO-3.1 Given any AI answer, Run 1 (the verdict) is computed in Python with the user's tolerances and equals the result of the rule-based `/api/match`.
 - [code] CO-3.2 Given an AI narrative whose risk level contradicts a `FAIL` verdict, or whose findings name a line that matched, the narrative is rejected and not shown.
-- [code] CO-3.3 Given AI-proposed finite tolerances outside [0, 1], they are clamped. An accepted review requires one complete candidate per response and exactly one supported tool call before the narrative, with all three finite numeric tolerances. Missing, extra or incomplete calls or responses cannot produce an accepted narrative.
+- [code] CO-3.3 Given AI-proposed finite tolerances outside [0, 1], they are clamped. An accepted review requires one complete model candidate per response and exactly one supported tool call before the narrative, with all three finite numeric tolerances. The final answer comes from visible text and includes explicit findings and patterns. A partial call or an unexpected action is rejected.
 - [code] CO-3.4 Given a run, the audit trail records the SHA-256 hash of each input file, the tolerances, the verdict and the AI status.
 - [llm] CO-3.5 Given an accepted AI narrative, every recommendation follows from a finding in the rule-based result.
 
@@ -94,7 +94,7 @@ Evidence is the test of that name in `webapp/tests/`, run by the `Tests` workflo
 | CO-1.3 | ☑ | `test_rows_after_a_blank_line_are_not_dropped` |
 | CO-1.4 | ☑ | `test_too_many_lines_are_rejected` |
 | CO-2.1 | ☑ | `test_mismatch_sample_fails` |
-| CO-2.2 | ☑ | `test_non_finite_numbers_are_rejected`, `test_negative_amounts_are_rejected`, `test_matcher_fails_on_missing_values` |
+| CO-2.2 | ☑ | `test_non_finite_numbers_are_rejected`, `test_negative_amounts_are_rejected`, `test_matcher_fails_on_missing_values`, `test_direct_matcher_rejects_matching_negative_quantities_and_prices`, `test_direct_matcher_rejects_negative_split_before_aggregation` |
 | CO-2.3 | ☑ | `test_split_line_overpricing_is_rejected`, `test_matcher_fails_on_split_line_overpricing` |
 | CO-2.4 | ☑ | `test_line_arithmetic_is_rejected` |
 | CO-2.5 | ☑ | `test_evasion_sample_with_decoy_columns_is_rejected` |
@@ -104,7 +104,7 @@ Evidence is the test of that name in `webapp/tests/`, run by the `Tests` workflo
 | CO-2.9 | ☑ | `test_invoiced_but_not_received_fails` |
 | CO-3.1 | ☑ | `test_model_cannot_set_run1_tolerances`, `test_run1_matches_plain_rule_based_match` |
 | CO-3.2 | ☑ | `test_risk_level_contradicting_fail_is_rejected`, `test_finding_on_matching_line_is_rejected` |
-| CO-3.3 | ☑ | `test_tool_args_are_clamped`, `test_second_tool_call_is_refused`, `test_narrative_before_the_required_tool_is_rejected`, `test_multiple_tool_calls_in_one_candidate_are_rejected`, `test_incomplete_or_invalid_tool_arguments_are_rejected`, `test_incomplete_provider_answer_keeps_only_verified_results`, `test_multiple_provider_candidates_are_unavailable` |
+| CO-3.3 | ☑ | `test_tool_args_are_clamped`, `test_second_tool_call_is_refused`, the incomplete-response tests in `test_agent.py` and the real SDK transport tests in `test_agent_native.py` |
 | CO-3.4 | ☑ | `test_audit_log_binds_each_uploaded_file_to_its_exact_bytes`, `test_audit_log_records_transmission`, `test_without_key_nothing_is_sent` |
 | CO-3.5 | ☐ | Open: no automated check (see §5) |
 | CO-4.1 | ☑ | `test_formula_cells_are_rejected`, `test_formula_in_header_is_rejected` |
