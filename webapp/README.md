@@ -132,6 +132,7 @@ curl -X POST http://127.0.0.1:8000/api/match \
 
 - het model mag één keer de match draaien met eigen toleranties (Run 2, begrensd tot 0–1);
 - zijn toelichting wordt tegen een schema gecontroleerd en afgekeurd als die het oordeel van Run 1 tegenspreekt;
+- bij een onvolledig modelantwoord of ontbrekende Run 2 verschijnt alleen de onderbouwde regelgebaseerde uitkomst en de melding over de AI-status;
 - de voettekst en de downloadbare audittrail (`audit_trail.json`, met SHA-256-hashes van de invoer) zeggen of er gegevens naar Google zijn gestuurd.
 
 Zonder sleutel wordt niets verstuurd en toont de pagina alleen de regelgebaseerde match. JSON-variant: `POST /api/match/explain`. Er is geen rate limiting; elke aanroep met sleutel kost quotum bij Google.

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-This project reconciles Procure-to-Pay (P2P) transactions across three source documents — **purchase order**, **goods receipt**, and **invoice** — to detect quantity and price discrepancies before payment. The 3-way match is a standard internal control over financial reporting (ICFR): it prevents over-payment, duplicate payment, and payment for goods or services never received. See [`AUDIT-CRITERIA.md`](./AUDIT-CRITERIA.md) for the control objectives this repo is judged against, and what's actually verified today.
+This project reconciles one purchase order, goods receipt and invoice to flag quantity and price discrepancies for review. The reviewer retains responsibility for payment approval and for checks across submissions. See [`AUDIT-CRITERIA.md`](./AUDIT-CRITERIA.md) for the control objectives and current evidence.
 
 ## Input and output
 
@@ -18,7 +18,7 @@ This project reconciles Procure-to-Pay (P2P) transactions across three source do
 
 Matching is done on the PO number; a transaction passes when PO, GR, and invoice quantities agree and the invoice price matches the PO price within a disclosed tolerance. Any discrepancy — including a document that's missing entirely — is reported as a finding, never silently dropped.
 
-**Output:** a verdict per line and overall (`MATCH` / `WARNING` / `FAIL`) with the findings behind it, as a result page in the browser or as JSON from `POST /api/match`. An invalid file is rejected with a message naming the file. Nothing is stored on the server.
+The browser and `POST /api/match` return `MATCH`, `WARNING` or `FAIL` per matched line and overall, with findings. Invalid files are rejected with a message naming the file. `POST /api/match/explain` adds a downloadable audit trail with input SHA-256 hashes, tolerances, the rule-based result and the status of any advisory review. The app does not persist uploads or reports.
 
 **Code — this branch currently carries two independent implementations, not one pipeline:**
 
@@ -27,16 +27,16 @@ Matching is done on the PO number; a transaction passes when PO, GR, and invoice
 | Webapp (FastAPI, file upload, configurable tolerances, three-tier MATCH/WARNING/FAIL verdicts) | [`webapp/`](./webapp/) | Newest; see [`webapp/README.md`](./webapp/README.md) for how to run it. |
 | Legacy CLI script (PDF report generator only) | [`tools/scripts/generate_audit_report.py`](./tools/scripts/generate_audit_report.py) | **Do not use for real audit output** — its findings, auditor name, and conclusion text are hardcoded and do not reflect the input data. See `AUDIT-CRITERIA.md` CO-3. |
 
-A third, working CLI implementation (`three_way_match.py` + a data-driven `generate_audit_report.py`) previously lived on a separate `main` branch with an unrelated git history; that branch's content was merged into `master` via PR #5, but `main` itself was later deleted. `AUDIT-CRITERIA.md` in this repo documents that CLI version specifically — see the notice at the top of that file.
+A third, historical CLI implementation (`three_way_match.py` and a data-driven `generate_audit_report.py`) lived on a separate `main` branch. PR #5 integrated that contribution into `master`. The current `AUDIT-CRITERIA.md` covers the FastAPI webapp.
 
 Sample/test data for the legacy script lives in `tools/scripts/data/p2p/`; sample data for the webapp lives in `webapp/sample_data/`.
 
 ## Prerequisites
 
 - Python 3.12 for `webapp/` (the version CI tests on).
-- Dependencies are pinned in [`webapp/requirements.txt`](./webapp/requirements.txt); install and run steps are in [`webapp/README.md`](./webapp/README.md).
+- Direct dependencies are pinned in [`webapp/requirements.txt`](./webapp/requirements.txt). CI installs the test requirements, checks the resolved environment and records installed versions. Install and run steps are in [`webapp/README.md`](./webapp/README.md).
 - No API key is needed for the match itself. The optional advisory AI review uses the Google Gemini API (model `gemini-flash-lite-latest`) and runs only when the environment variable `GEMINI_API_KEY` is set; without it nothing is sent.
-- **Data residency:** with a key set, the parsed PO, goods-receipt and invoice data and the match result are sent to Google. The page footer and the downloadable audit trail say whether that happened. On the unpaid Gemini tier, Google's terms allow it to use submitted content to improve its products, so use a paid key — or no key — for real supplier data.
+- The advisory endpoint sends the parsed documents and rule-based result to Google when a Gemini key is configured. The page and audit trail disclose that provider use. Keep the key unset for local-only matching and use only data approved for the configured endpoint.
 - The legacy script `tools/scripts/generate_audit_report.py` is unsupported: it needs `reportlab` and `matplotlib`, which are not pinned here, and its findings are hardcoded (see `AUDIT-CRITERIA.md` §5).
 
 ## Install and run
@@ -57,13 +57,20 @@ Open http://127.0.0.1:8000 and run a demo with the synthetic files in [`webapp/s
 - The legacy script `tools/scripts/generate_audit_report.py` produces hardcoded findings, names and conclusions that do not come from the input data. Do not use it for audit output (see `AUDIT-CRITERIA.md` CO-3).
 - `AUDIT-CRITERIA.md` lists the webapp's control objectives and acceptance criteria, each mapped to a test; CO-3.5 is still open.
 - The webapp accepts at most 1 MB and 5000 lines per file, rejects negative amounts (credit notes), and has no login or rate limiting. The full list of input checks is in [`webapp/README.md`](./webapp/README.md#invoercontrole-en-beveiliging).
+- The advisory result requires a complete provider response and one validated tool call. An incomplete response leaves the rule-based result and its audit trail available.
 
 ## Guardrails
 
 The code follows the SAAF command allowlist (`regulatory/guardrails/allowed-commands.md` in the main SAAF-Project repo). The Python code in this repo runs no shell commands and does not `pip install` at runtime. The `curl` examples in `webapp/README.md` are calls a user makes to the webapp's API; the tool itself does not run them.
 
+The contribution scanner checks files selected by the base branch's Customs policy. Once the policy is on the base branch, that scope includes the checked-in advisory prompt and judgement instructions. The Python tests cover the matching and advisory contracts with synthetic uploads and a fake provider.
+
+## Release
+
+Pushes to `master` run the test and standards jobs. Fork sync is a separate manual action. Its GitHub operation syncs the current upstream `master`; dispatch alone does not bind a deployment to an approved commit. Check the destination and current upstream revision as part of release approval.
+
 ## License and contact
 
 - License: MIT, see [`LICENSE`](./LICENSE).
-- Owners: vvsodrs and wehren, see [`CODEOWNERS`](./CODEOWNERS). They review every pull request and do the quarterly review against the SAAF standards.
+- [`CODEOWNERS`](./CODEOWNERS) lists vvsodrs and wehren as repository reviewers.
 - Plan: there is no plan for this repo in `SAAF-Project/plans/` yet. Audit criteria, coverage gaps and open items are in [`AUDIT-CRITERIA.md`](./AUDIT-CRITERIA.md).

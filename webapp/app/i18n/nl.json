@@ -121,6 +121,7 @@
     "field_unit_price": "stukprijs",
     "field_line_total": "regeltotaal",
     "missing_doc_number": "{doc} bevat geen documentnummer.",
+    "empty_document": "{doc} bevat geen regels om te vergelijken.",
     "missing_po_ref": "{doc} bevat geen PO-referentie.",
     "missing_supplier": "{doc} bevat geen leveranciersnaam.",
     "missing_total": "{doc} bevat geen documenttotaal en geen regeltotalen.",

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from typing import Any, Literal
 
@@ -300,16 +301,34 @@ def run_audit_agent(
                     system_instruction=_SYSTEM_PROMPT, response_mime_type="application/json")
 
             response = client.models.generate_content(model=MODEL, contents=contents, config=config)
-            content = response.candidates[0].content if response.candidates else None
+            candidates = response.candidates or []
+            if len(candidates) != 1:
+                return {**sent, "status": "unavailable", "ai_report": ai_report,
+                        "reason": "expected exactly one model candidate"}
+            candidate = candidates[0]
+            if candidate.finish_reason != types.FinishReason.STOP:
+                return {**sent, "status": "unavailable", "ai_report": ai_report,
+                        "reason": "model candidate did not finish with STOP"}
+            content = candidate.content
             if not content or not content.parts:
-                return {**sent, "status": "unavailable", "reason": "empty response from model"}
+                return {**sent, "status": "unavailable", "ai_report": ai_report,
+                        "reason": "empty response from model"}
             contents.append(content)
 
             fc_parts = [p for p in content.parts if p.function_call is not None]
-            if fc_parts and ai_report is None:
+            if ai_report is None:
+                if len(fc_parts) != 1 or fc_parts[0].function_call.name != "three_way_match":
+                    return {**sent, "status": "rejected",
+                            "reason": "expected exactly one three_way_match call before the narrative"}
                 fc = fc_parts[0].function_call
-                raw_args = dict(fc.args) if fc.args else {}
-                ai_args = {k: _clamp(raw_args.get(k, user_args[k])) for k in user_args}
+                raw_args = fc.args or {}
+                if raw_args.keys() != user_args.keys() or any(
+                    type(value) not in (int, float) or not math.isfinite(value)
+                    for value in raw_args.values()
+                ):
+                    return {**sent, "status": "rejected",
+                            "reason": "the three_way_match call requires three finite numeric tolerances"}
+                ai_args = {key: _clamp(value) for key, value in raw_args.items()}
                 ai_report = _matcher(po, grn, inv, **ai_args, **fixed).to_dict()
                 tool_calls.append({
                     "call_number": 2,

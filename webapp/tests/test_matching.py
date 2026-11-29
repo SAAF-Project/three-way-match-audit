@@ -62,6 +62,29 @@ def test_samples_still_match():
     assert report.result == "MATCH", report.to_dict()
 
 
+def test_empty_direct_documents_do_not_pass_as_zero_total_match():
+    po, grn, inv = valid_docs()
+    for document in (po, grn, inv):
+        document.update(lines=[], total=0, lines_sum=0)
+
+    report = three_way_match(po, grn, inv)
+    assert report.result == "FAIL"
+    assert not report.line_results
+    assert len([issue for issue in report.header_issues if "geen regels om te vergelijken" in issue]) == 3
+
+
+def test_partial_receipt_keeps_other_rows_and_fails():
+    po, grn, inv = valid_docs()
+    grn["lines"] = grn["lines"][:-1]
+    report = three_way_match(po, grn, inv)
+
+    assert report.result == "FAIL"
+    rows = {row.sku: row for row in report.line_results}
+    assert len(rows) == 3
+    assert rows["SKU-A100"].result == "MATCH"
+    assert rows["SKU-C300"].result == "FAIL"
+
+
 def test_json_po_sample_matches_csv_documents():
     report = three_way_match(
         parse_document((SAMPLES / "po_sample.json").read_bytes(), "po.json", "PO"),

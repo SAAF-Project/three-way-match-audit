@@ -3,7 +3,8 @@
 name: "Three-Way Match Audit"
 repo: SAAF-Project/three-way-match-audit
 island: reporting
-maturity: ready
+# The manifest remains unconfirmed. An enforced whole-run time limit for Ready has yet to be verified.
+maturity: building
 category: Audit Reporting
 language: Python
 depends_on: []
@@ -31,6 +32,6 @@ mandate:
       rationale: A check that cannot be performed (missing, non-numeric or contradictory value) is a FAIL, never a silent MATCH.
     - action: change_own_config
       rationale: Changes to this mandate and to the matching rules go through a pull request.
-  trusted_inputs: []   # every uploaded file is untrusted
+  trusted_inputs: [deterministic_match_rules, validated_auditor_tolerances]   # uploads remain untrusted
   human_approval_required_for: [using the match result in an audit report, acting on an AI recommendation]
   evidence_policy: cite_only_given_context

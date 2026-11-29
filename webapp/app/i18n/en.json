@@ -121,6 +121,7 @@
     "field_unit_price": "unit price",
     "field_line_total": "line total",
     "missing_doc_number": "{doc} has no document number.",
+    "empty_document": "{doc} has no lines to match.",
     "missing_po_ref": "{doc} has no PO reference.",
     "missing_supplier": "{doc} has no supplier name.",
     "missing_total": "{doc} has no document total and no line totals.",

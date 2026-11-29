@@ -1,0 +1,2 @@
+# Include checked-in material read by an agent beyond the default Customs types.
+extra_include = ["webapp/app/services/agent.py", "llm_checks.yaml"]

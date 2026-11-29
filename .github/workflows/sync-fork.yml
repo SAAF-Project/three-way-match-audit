@@ -1,7 +1,7 @@
 # Keeps the fork vvsodrs/three-way-match-audit in step with this repository.
 #
-# Every push to master here (which is what merging a PR does) asks GitHub to
-# update the fork's master from upstream, the same as the "Sync fork" button.
+# A separately authorised workflow_dispatch asks GitHub to update the fork's
+# master from current upstream, the same as the "Sync fork" button.
 # A push to the fork's master in turn triggers its Vercel deployment.
 #
 # Setup (once):

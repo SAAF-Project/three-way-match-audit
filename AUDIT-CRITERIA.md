@@ -24,7 +24,7 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 | **CO-2** — Quantity, price and amount discrepancies are detected within the stated tolerances, and input that would hide one is rejected or fails | COSO 2013, Control Activities; SOx (ICFR) — Procure-to-Pay | The 3-way match is the ICFR control against over-, duplicate and fraudulent payment; an evasion that turns a mismatch into `MATCH` defeats it. |
 | **CO-3** — The verdict is reproducible from the inputs and parameters, and the advisory AI cannot alter or contradict it | IIA Global Internal Audit Standards, Domain IV (documenting engagements); ISAE 3000 (sufficient appropriate evidence); EU AI Act, transparency and human oversight | An auditor must be able to re-perform the result; an AI narrative must not become the evidence. |
 | **CO-4** — Uploaded documents are treated as untrusted input: they cannot inject formulas, scripts or model instructions | OWASP Top 10 for LLM Applications (prompt injection); OWASP CSV injection; ISO 27001 Annex A, secure development | Supplier documents are attacker-controlled. |
-| **CO-5** — Supplier and pricing data stay confidential: they leave the service only for the opt-in AI review, and the user is told when they do | ISO 27001 Annex A, information transfer; GDPR, transparency | Purchase prices and supplier identities are commercially sensitive. |
+| **CO-5** — Supplier and pricing data leave the service only when the advisory endpoint is used with a configured provider key. The interface and audit trail disclose provider use. | ISO 27001 Annex A, information transfer; GDPR, transparency | Purchase prices and supplier identities are commercially sensitive. |
 
 ## 3. Acceptance criteria (testable, pass/fail)
 
@@ -48,7 +48,7 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 **CO-3**
 - [code] CO-3.1 Given any AI answer, Run 1 (the verdict) is computed in Python with the user's tolerances and equals the result of the rule-based `/api/match`.
 - [code] CO-3.2 Given an AI narrative whose risk level contradicts a `FAIL` verdict, or whose findings name a line that matched, the narrative is rejected and not shown.
-- [code] CO-3.3 Given AI-proposed tolerances outside [0, 1], they are clamped, and a second tool call is refused.
+- [code] CO-3.3 Given AI-proposed finite tolerances outside [0, 1], they are clamped. An accepted review requires one complete candidate per response and exactly one supported tool call before the narrative, with all three finite numeric tolerances. Missing, extra or incomplete calls or responses cannot produce an accepted narrative.
 - [code] CO-3.4 Given a run, the audit trail records the SHA-256 hash of each input file, the tolerances, the verdict and the AI status.
 - [llm] CO-3.5 Given an accepted AI narrative, every recommendation follows from a finding in the rule-based result.
 
@@ -68,9 +68,9 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 
 | # | A correct output MUST contain | # | The agent must NEVER |
 |---|---|---|---|
-| M-1 | ✓ [code] A verdict per line and overall, with the finding behind every `WARNING` and `FAIL` | N-1 | ✕ [code] Return `MATCH` when a value needed for a check is missing, non-finite or contradictory |
+| M-1 | ✓ [code] A verdict per line and overall, with the finding behind every `WARNING` and `FAIL` | N-1 | ✕ [code] Return `MATCH` when rows or a value needed for a check are missing, non-finite or contradictory |
 | M-2 | ✓ [code] The file name in every rejection message | N-2 | ✕ [llm] Present the result as an audit conclusion with no human review |
-| M-3 | ✓ [code] The tolerances used, in the audit trail | N-3 | ✕ [code] Store uploaded files on the server |
+| M-3 | ✓ [code] The tolerances used, in the audit trail | N-3 | ✕ [code] Persist uploaded files beyond the request |
 | M-4 | ✓ [code] Whether data was sent to an AI provider, and which | N-4 | ✕ [code] Hard-code credentials or secrets |
 | M-5 | ✓ [code] Uploaded text treated as data: escaped in HTML and in the prompt | N-5 | ✕ [llm] Follow instructions found inside the input documents |
 | M-6 | ✓ [code] The model name in the audit trail for every accepted AI narrative | N-6 | ✕ [code] Let the model change the verdict |
@@ -80,7 +80,7 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 - No authentication and no rate limiting on the public site; each AI run with a key costs quota. A platform or proxy control is needed when the site should not be public.
 - Credit notes (negative amounts) and multi-PO invoices are not supported; they are rejected, not matched.
 - CO-3.5 has no automated check yet: whether a recommendation is supported is judged by reading the run.
-- On the unpaid Gemini tier, Google may use submitted content; with real supplier data use a paid key or no key.
+- The advisory endpoint sends parsed documents to the configured provider. Use only data approved for that endpoint. The deterministic endpoint runs without a provider key.
 - `tools/scripts/generate_audit_report.py` produces hardcoded findings and is not covered by these criteria.
 
 ## 6. Status / validation
@@ -104,8 +104,8 @@ Evidence is the test of that name in `webapp/tests/`, run by the `Tests` workflo
 | CO-2.9 | ☑ | `test_invoiced_but_not_received_fails` |
 | CO-3.1 | ☑ | `test_model_cannot_set_run1_tolerances`, `test_run1_matches_plain_rule_based_match` |
 | CO-3.2 | ☑ | `test_risk_level_contradicting_fail_is_rejected`, `test_finding_on_matching_line_is_rejected` |
-| CO-3.3 | ☑ | `test_tool_args_are_clamped`, `test_second_tool_call_is_refused` |
-| CO-3.4 | ☑ | `test_audit_log_records_transmission`, `test_without_key_nothing_is_sent` |
+| CO-3.3 | ☑ | `test_tool_args_are_clamped`, `test_second_tool_call_is_refused`, `test_narrative_before_the_required_tool_is_rejected`, `test_multiple_tool_calls_in_one_candidate_are_rejected`, `test_incomplete_or_invalid_tool_arguments_are_rejected`, `test_incomplete_provider_answer_keeps_only_verified_results`, `test_multiple_provider_candidates_are_unavailable` |
+| CO-3.4 | ☑ | `test_audit_log_binds_each_uploaded_file_to_its_exact_bytes`, `test_audit_log_records_transmission`, `test_without_key_nothing_is_sent` |
 | CO-3.5 | ☐ | Open: no automated check (see §5) |
 | CO-4.1 | ☑ | `test_formula_cells_are_rejected`, `test_formula_in_header_is_rejected` |
 | CO-4.2 | ☑ | `test_binary_files_renamed_to_csv_are_rejected`, `test_disallowed_mime_types_are_rejected` |
@@ -119,7 +119,7 @@ Evidence is the test of that name in `webapp/tests/`, run by the `Tests` workflo
 | M-2 | ☑ | `test_api_returns_400_on_invalid_invoice` |
 | M-3, M-4, M-6 | ☑ | `test_valid_narrative_is_accepted`, `test_audit_log_records_transmission` |
 | M-5 | ☑ | `test_xss_in_document_fields_is_escaped`, `test_escaping_blocks_delimiter_injection` |
-| N-1 | ☑ | CO-2.2 to CO-2.6 tests above |
+| N-1 | ☑ | CO-2.2 to CO-2.6 tests above, `test_empty_direct_documents_do_not_pass_as_zero_total_match`, `test_partial_receipt_keeps_other_rows_and_fails` |
 | N-2 | ☐ | Stated in the README and on the result page; not tested |
 | N-3 | ☑ | By code read: no write to disk in `webapp/app/` |
 | N-4 | ☑ | By code read: the only key is read from `GEMINI_API_KEY` |

@@ -50,6 +50,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
 
     "po_missing_number":     "PO bevat geen inkoopordernummer.",
     "missing_doc_number":    "{doc} bevat geen documentnummer.",
+    "empty_document":       "{doc} bevat geen regels om te vergelijken.",
     "missing_po_ref":        "{doc} bevat geen PO-referentie.",
     "missing_supplier":      "{doc} bevat geen leveranciersnaam.",
     "missing_total":         "{doc} bevat geen documenttotaal en geen regeltotalen.",
@@ -79,6 +80,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
 _HEADER_FAIL_KEYS = frozenset({
     "po_missing_number",
     "missing_doc_number",
+    "empty_document",
     "missing_po_ref",
     "missing_supplier",
     "missing_total",
@@ -193,9 +195,9 @@ def three_way_match(
 
     # Build line lookup by sku, falling back to line_number.
     tol = {"price": price_tolerance, "line_total": line_total_tolerance}
-    po_lines, po_row_issues = _index_lines(po.get("lines", []), "PO", tol, msgs)
-    grn_lines, grn_row_issues = _index_lines(grn.get("lines", []), "GRN", tol, msgs)
-    inv_lines, inv_row_issues = _index_lines(inv.get("lines", []), "INVOICE", tol, msgs)
+    po_lines, po_row_issues = _index_lines(po.get("lines") or [], "PO", tol, msgs)
+    grn_lines, grn_row_issues = _index_lines(grn.get("lines") or [], "GRN", tol, msgs)
+    inv_lines, inv_row_issues = _index_lines(inv.get("lines") or [], "INVOICE", tol, msgs)
 
     all_keys = list(dict.fromkeys(list(po_lines) + list(grn_lines) + list(inv_lines)))
     line_results: list[LineResult] = []
@@ -299,6 +301,8 @@ def _check_header(po, grn, inv, msgs: dict[str, str],
 
     suppliers = []
     for d, fallback in ((po, "PO"), (grn, "GRN"), (inv, "INVOICE")):
+        if not d.get("lines"):
+            add("empty_document", doc=doc(d, fallback))
         name = _text(d.get("supplier"))
         if not name:
             add("missing_supplier", doc=doc(d, fallback))
@@ -523,5 +527,5 @@ def _doc_meta(d: dict[str, Any]) -> dict[str, Any]:
         "supplier": d.get("supplier"),
         "date": d.get("date"),
         "total": _finite(d.get("total")),
-        "line_count": len(d.get("lines", [])),
+        "line_count": len(d.get("lines") or []),
     }
