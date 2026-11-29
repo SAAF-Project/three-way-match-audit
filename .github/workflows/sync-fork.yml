@@ -15,8 +15,6 @@
 name: Sync fork
 
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 permissions: {}
