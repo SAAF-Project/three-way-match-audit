@@ -187,13 +187,14 @@ def three_way_match(
     line_total_tolerance: float = DEFAULT_LINE_TOTAL_TOLERANCE,
     messages: dict[str, str] | None = None,
 ) -> MatchReport:
+    """Match canonical documents and derive any unstated totals from their rows."""
     price_tolerance = validate_tolerance("price_tolerance", price_tolerance)
     qty_tolerance = validate_tolerance("qty_tolerance", qty_tolerance)
     total_tolerance = validate_tolerance("total_tolerance", total_tolerance)
     line_total_tolerance = validate_tolerance("line_total_tolerance", line_total_tolerance)
     msgs = {**DEFAULT_MESSAGES, **(messages or {})}
 
-    header_entries = _check_header(po, grn, inv, msgs, total_tolerance)
+    header_entries, totals = _check_header(po, grn, inv, msgs, total_tolerance)
     header_issues = [e["text"] for e in header_entries]
     header_has_fail = any(e["key"] in _HEADER_FAIL_KEYS for e in header_entries)
 
@@ -235,9 +236,7 @@ def three_way_match(
                     row_issues=row_issues)
         line_results.append(lr)
 
-    po_total = _finite(po.get("total"))
-    grn_total = _finite(grn.get("total"))
-    inv_total = _finite(inv.get("total"))
+    po_total, grn_total, inv_total = totals["PO"], totals["GRN"], totals["INVOICE"]
     disc: float | None = None
     if po_total is not None and inv_total is not None:
         disc = round(inv_total - po_total, 2)
@@ -257,9 +256,9 @@ def three_way_match(
         grn_total=grn_total,
         inv_total=inv_total,
         totals_discrepancy=disc,
-        po=_doc_meta(po),
-        grn=_doc_meta(grn),
-        inv=_doc_meta(inv),
+        po=_doc_meta(po, po_total),
+        grn=_doc_meta(grn, grn_total),
+        inv=_doc_meta(inv, inv_total),
     )
 
 
@@ -267,16 +266,8 @@ def three_way_match(
 # Header checks
 # ---------------------------------------------------------------------------
 def _check_header(po, grn, inv, msgs: dict[str, str],
-                  total_tolerance: float = DEFAULT_TOTAL_TOLERANCE) -> list[dict[str, str]]:
-    """Return a list of {"key": <msg_key>, "text": <formatted text>} entries.
-
-    Keeping the key alongside the text means severity rollup is driven by
-    identifier instead of by searching the (now translatable) text.
-
-    Every reference the match relies on must be present: an empty PO
-    reference or supplier would otherwise skip its consistency check and
-    let unrelated documents pass as a match.
-    """
+                  total_tolerance: float) -> tuple[list[dict[str, str]], dict[str, float | None]]:
+    """Return keyed header findings and checked document totals."""
     entries: list[dict[str, str]] = []
 
     def add(key: str, **vars) -> None:
@@ -315,24 +306,31 @@ def _check_header(po, grn, inv, msgs: dict[str, str],
     if len({" ".join(s.casefold().split()) for s in suppliers}) > 1:
         add("supplier_inconsistent", names=" / ".join(suppliers))
 
-    # A GRN can omit its total. Every supplied total must be a valid amount,
-    # with the same upper bound as the parser on directly stated values.
+    # A supplied amount is a declaration. The matcher alone derives totals
+    # from rows, so caller-provided aggregates cannot decide what we check.
+    totals: dict[str, float | None] = {}
     for d, fallback in ((po, "PO"), (grn, "GRN"), (inv, "INVOICE")):
-        total = _finite(d.get("total"))
-        if d.get("total") is None:
-            if fallback != "GRN":
+        line_totals = [_num(line, "line_total") for line in d.get("lines") or []]
+        known = [amount for amount in line_totals if amount is not None and 0 <= amount <= MAX_AMOUNT]
+        row_sum = round(sum(known), 2) if known else None
+        declared = d.get("total")
+        if declared is None or declared == "":
+            totals[fallback] = row_sum
+            if row_sum is None and fallback != "GRN":
                 add("missing_total", doc=doc(d, fallback))
             continue
-        if total is None or total < 0 or (d.get("total_stated") and total > MAX_AMOUNT):
+        total = _finite(declared)
+        if total is None or not 0 <= total <= MAX_AMOUNT:
+            totals[fallback] = None
             add("invalid_total", doc=doc(d, fallback))
             continue
-        lines_sum = _finite(d.get("lines_sum"))
-        if fallback != "GRN" and d.get("total_stated") and lines_sum is not None \
-                and abs(total - lines_sum) > total_tolerance + _EPS:
+        totals[fallback] = total
+        if (fallback != "GRN" and row_sum is not None and len(known) == len(line_totals)
+                and abs(total - row_sum) > total_tolerance + _EPS):
             add("total_vs_lines", doc=doc(d, fallback),
-                total=_eur(total), lines_sum=_eur(lines_sum))
+                total=_eur(total), lines_sum=_eur(row_sum))
 
-    return entries
+    return entries, totals
 
 
 # ---------------------------------------------------------------------------
@@ -531,13 +529,13 @@ def _eur(v: float) -> str:
     return f"€{v:,.2f}"
 
 
-def _doc_meta(d: dict[str, Any]) -> dict[str, Any]:
+def _doc_meta(d: dict[str, Any], total: float | None) -> dict[str, Any]:
     return {
         "document_type": d.get("document_type"),
         "document_number": d.get("document_number"),
         "po_number": d.get("po_number"),
         "supplier": d.get("supplier"),
         "date": d.get("date"),
-        "total": _finite(d.get("total")),
+        "total": total,
         "line_count": len(d.get("lines") or []),
     }

@@ -96,6 +96,8 @@ De match faalt dicht (*no silent pass*): een controle die niet kan worden uitgev
 
 De matcher geeft ook `FAIL` op alle regels van de datavalidatie. Dat vangnet geldt voor wie de matcher direct aanroept, zonder de parser.
 
+Gebruik bij een directe aanroep van `three_way_match()` dezelfde documentvelden als in het JSON-voorbeeld. Vul `total` alleen in als het brondocument een bedrag vermeldt. De matcher berekent een ontbrekend totaal uit de beschikbare regeltotalen en vergelijkt een vermeld PO- of factuurtotaal met de regelsom zodra alle regeltotalen beschikbaar zijn. Een goederenontvangst mag zonder prijsgegevens en totaal worden verwerkt. Voor auditreplay leest `parse_document()` elk origineel bestand voordat de matcher de drie documenten vergelijkt.
+
 **HTTP:**
 
 - Content-Security-Policy zonder inline scripts of styles;
