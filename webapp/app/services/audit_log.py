@@ -70,9 +70,10 @@ def build(
 
 
 def _re_performance_note(ai: dict[str, Any] | None, narrative: dict[str, Any] | None) -> str:
-    base = ("To re-perform: supply the original files (verify by SHA-256 hash above) and "
-            "run three_way_match() with run_parameters. match_report is authoritative and "
-            "was computed in Python with those parameters.")
+    base = ("To re-perform: verify the original files against the SHA-256 hashes above, "
+            "read each with parse_document(), and pass those documents to three_way_match() "
+            "with run_parameters. match_report is authoritative and was computed in Python "
+            "with those parameters.")
     if narrative and ai:
         return (base + f" The advisory narrative was produced by {ai.get('model')} via "
                 f"{ai.get('provider')}; ai_tool_calls records the advisory Run 2. "

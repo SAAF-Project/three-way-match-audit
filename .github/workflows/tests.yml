@@ -11,15 +11,83 @@ permissions:
 jobs:
   webapp:
     runs-on: ubuntu-latest
+    env:
+      TARGET_SHA: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
     defaults:
       run:
         working-directory: webapp
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: Verify test source revision
+        run: |
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ || "$(git rev-parse HEAD)" != "$TARGET_SHA" ]]; then
+            echo "Test checkout does not match the event revision." >&2
+            exit 2
+          fi
+          printf 'Testing source revision %s\n' "$TARGET_SHA"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: webapp/requirements*.txt
-      - run: pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      - name: Install and record test dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+          python -m pip freeze
+      - name: Run synthetic tests without provider credentials
+        run: env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS python -m pytest -q
+
+  standards:
+    runs-on: ubuntu-latest
+    env:
+      TARGET_SHA: ${{ github.event_name == 'push' && github.sha || github.event.pull_request.head.sha }}
+      CHECKER_SHA: c1f544c2ade7bf8449dc5c1c0a9f76dcf467f52e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          path: contribution
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SAAF-Project/Compliance-Report-Generator
+          ref: ${{ env.CHECKER_SHA }}
+          path: standards-tool
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check standards on the verified revision
+        run: |
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ||
+                "$(git -C contribution rev-parse HEAD)" != "$TARGET_SHA" ||
+                "$(git -C standards-tool rev-parse HEAD)" != "$CHECKER_SHA" ]]; then
+            echo "Standards checkouts do not match the event and checker pins." >&2
+            exit 2
+          fi
+          printf 'Assessing source revision %s with checker %s\n' "$TARGET_SHA" "$CHECKER_SHA"
+          python -I - <<'PY'
+          import hashlib
+          import importlib.util
+          from pathlib import Path
+
+          script = Path("standards-tool/scripts/check_standards.py")
+          expected = "f9dff6d96b6af22814b435a90e8ebb0e88b5666d6033f264a33dbc30bb0a7998"
+          if hashlib.sha256(script.read_bytes()).hexdigest() != expected:
+              raise SystemExit("Standards checker SHA-256 does not match the reviewed public file.")
+          spec = importlib.util.spec_from_file_location("check_standards", script)
+          checker = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(checker)
+          checker.ROOT = Path("contribution").resolve()
+          raise SystemExit(checker.main())
+          PY
+
+  contribution-scan:
+    if: github.event_name == 'pull_request'
+    uses: SAAF-Project/customs/.github/workflows/customs-reusable.yml@46b574086be50e24f84baeaf945a5f4ffeca6531
+    with:
+      customs-ref: 4c96ee5a553269eb367216adba13c27b5b7dda3d

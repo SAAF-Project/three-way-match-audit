@@ -26,11 +26,11 @@ import pandas as pd
 import pandera.pandas as pa
 from pandera.errors import SchemaErrors
 
+from app.services.matcher import MAX_AMOUNT
+
 # Rounding slack for quantity x unit price vs. line total. This is not the
 # user-facing tolerance: a document must be internally consistent.
 ARITHMETIC_TOLERANCE = 0.01
-# Upper bound against absurd or overflow-like values; parsers.py uses it too.
-MAX_AMOUNT = 1e12
 MAX_REPORTED_ERRORS = 10
 
 

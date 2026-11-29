@@ -4,6 +4,7 @@ google.genai.Client is replaced by a fake; no request leaves the test run.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -29,9 +30,9 @@ def _files(invoice="invoice_mismatch.csv"):
     }
 
 
-def _response(*parts):
+def _response(*parts, finish_reason=types.FinishReason.STOP):
     return types.GenerateContentResponse(candidates=[
-        types.Candidate(content=types.Content(role="model", parts=list(parts)))])
+        types.Candidate(content=types.Content(role="model", parts=list(parts)), finish_reason=finish_reason)])
 
 
 def _tool_call(**args):
@@ -126,6 +127,59 @@ def test_second_tool_call_is_refused(gemini):
     assert len(log["ai_tool_calls"]) == 2
 
 
+def test_narrative_before_the_required_tool_is_rejected(gemini):
+    gemini(_response(_narrative()))
+    log = _explain()
+    assert log["match_report"]["result"] == "FAIL"
+    assert log["ai"]["status"] == "rejected"
+    assert log["audit_narrative"] is None
+    assert len(log["ai_tool_calls"]) == 1
+
+
+def test_multiple_tool_calls_in_one_candidate_are_rejected(gemini):
+    call = _tool_call(price_tolerance=0.5, qty_tolerance=0, total_tolerance=1)
+    gemini(_response(call, call))
+    log = _explain()
+    assert log["ai"]["status"] == "rejected"
+    assert log["audit_narrative"] is None
+    assert len(log["ai_tool_calls"]) == 1
+
+
+@pytest.mark.parametrize("arguments", [
+    {"price_tolerance": 0.5, "total_tolerance": 1},
+    {"price_tolerance": 0.5, "qty_tolerance": float("inf"), "total_tolerance": 1},
+    {"price_tolerance": 0.5, "qty_tolerance": False, "total_tolerance": 1},
+])
+def test_incomplete_or_invalid_tool_arguments_are_rejected(gemini, arguments):
+    gemini(_response(_tool_call(**arguments)))
+    log = _explain()
+    assert log["ai"]["status"] == "rejected"
+    assert "three finite numeric tolerances" in log["ai"]["reason"]
+    assert log["audit_narrative"] is None
+    assert len(log["ai_tool_calls"]) == 1
+
+
+@pytest.mark.parametrize("finish_reason", [None, types.FinishReason.MAX_TOKENS])
+def test_incomplete_provider_answer_keeps_only_verified_results(gemini, finish_reason):
+    gemini(_response(_tool_call(price_tolerance=0.5, qty_tolerance=0, total_tolerance=1)),
+           _response(_narrative(), finish_reason=finish_reason))
+    log = _explain()
+    assert log["ai"]["status"] == "unavailable"
+    assert log["match_report"]["result"] == "FAIL"
+    assert len(log["ai_tool_calls"]) == 2
+    assert log["audit_narrative"] is None
+
+
+def test_multiple_provider_candidates_are_unavailable(gemini):
+    candidate = _response(_tool_call(price_tolerance=0.5, qty_tolerance=0, total_tolerance=1)).candidates[0]
+    gemini(types.GenerateContentResponse(candidates=[candidate, candidate]))
+    log = _explain()
+    assert log["ai"]["status"] == "unavailable"
+    assert log["match_report"]["result"] == "FAIL"
+    assert len(log["ai_tool_calls"]) == 1
+    assert log["audit_narrative"] is None
+
+
 # --- 2. Narrative validation, no silent fallback ---------------------------
 @pytest.mark.parametrize("risk", ["CLEAR", "LOW", "MEDIUM"])
 def test_risk_level_contradicting_fail_is_rejected(gemini, risk):
@@ -213,6 +267,22 @@ def test_audit_log_records_transmission(gemini):
     ai = _explain()["ai"]
     assert ai["data_sent_externally"] is True
     assert ai["provider"] == "Google Gemini API"
+
+
+def test_audit_log_binds_each_uploaded_file_to_its_exact_bytes(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    files = _files()
+    original = client.post("/api/match/explain", files=files).json()
+    for field, key in (("po_file", "po"), ("grn_file", "grn"), ("invoice_file", "invoice")):
+        name, content, _ = files[field]
+        assert original["input_files"][key] == {"filename": name, "sha256": hashlib.sha256(content).hexdigest()}
+
+    name, content, media_type = files["invoice_file"]
+    files["invoice_file"] = (name, content + b"\n", media_type)
+    updated = client.post("/api/match/explain", files=files).json()
+    assert updated["match_report"] == original["match_report"]
+    assert updated["input_files"]["invoice"]["sha256"] == hashlib.sha256(content + b"\n").hexdigest()
+    assert updated["input_files"]["invoice"] != original["input_files"]["invoice"]
 
 
 def test_ui_does_not_claim_files_stay_local(gemini):

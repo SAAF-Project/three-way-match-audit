@@ -20,9 +20,7 @@ in-memory shape so the matcher never has to care about the source format:
           },
           ...
       ],
-      "total": 250.00,               # stated document total, else sum of lines
-      "total_stated": True | False,  # whether `total` came from the file
-      "lines_sum": 250.00 | None,    # sum of line totals, None if any is missing
+      "total": 250.00 | None,         # stated document total, if supplied
     }
 
 Parsing fails closed: anything that could be read in more than one way
@@ -334,16 +332,8 @@ def _normalise(raw: dict[str, Any], doc_type: str) -> dict[str, Any]:
             "line_total": _to_float(_pick(line, _LINE_TOTAL_KEYS, "regeltotaal", where, numeric=True), "regeltotaal", where),
         })
 
-    line_totals = [l["line_total"] for l in lines]
-    lines_sum = round(sum(line_totals), 2) if all(t is not None for t in line_totals) else None
-
     stated_total = _to_float(_pick(raw, _DOC_TOTAL_KEYS, "documenttotaal", "Kop", numeric=True),
                              "documenttotaal", "Kop")
-    if stated_total is not None:
-        total, total_stated = stated_total, True
-    else:
-        known = [t for t in line_totals if t is not None]
-        total, total_stated = (round(sum(known), 2) if known else None), False
 
     document_number = _as_text(_pick(raw, _DOC_NUMBER_KEYS[doc_type], "documentnummer", "Kop"),
                                "documentnummer", "Kop")
@@ -358,9 +348,7 @@ def _normalise(raw: dict[str, Any], doc_type: str) -> dict[str, Any]:
         "supplier": _as_text(_pick(raw, _SUPPLIER_KEYS, "leverancier", "Kop"), "leverancier", "Kop"),
         "date": _as_text(_pick(raw, _DATE_KEYS, "datum", "Kop"), "datum", "Kop"),
         "lines": lines,
-        "total": total,
-        "total_stated": total_stated,
-        "lines_sum": lines_sum,
+        "total": stated_total,
     }
 
 

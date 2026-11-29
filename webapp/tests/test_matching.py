@@ -10,7 +10,7 @@ expects FAIL.
 """
 import pytest
 
-from app.services.matcher import three_way_match
+from app.services.matcher import MAX_AMOUNT, three_way_match
 from app.services.parsers import ParseError, parse_document
 from conftest import GRN_HEADER, INV_HEADER, PO_HEADER, SAMPLES, csv_doc
 
@@ -61,6 +61,77 @@ def test_samples_still_match():
                    (SAMPLES / "invoice_sample.csv").read_bytes())
     assert report.result == "MATCH", report.to_dict()
 
+
+def test_empty_direct_documents_do_not_pass_as_zero_total_match():
+    po, grn, inv = valid_docs()
+    for document in (po, grn, inv):
+        document.update(lines=[], total=0, lines_sum=0)
+
+    report = three_way_match(po, grn, inv)
+    assert report.result == "FAIL"
+    assert not report.line_results
+    assert len([issue for issue in report.header_issues if "geen regels om te vergelijken" in issue]) == 3
+
+
+def test_partial_receipt_keeps_other_rows_and_fails():
+    po, grn, inv = valid_docs()
+    grn["lines"] = grn["lines"][:-1]
+    report = three_way_match(po, grn, inv)
+
+    assert report.result == "FAIL"
+    rows = {row.sku: row for row in report.line_results}
+    assert len(rows) == 3
+    assert rows["SKU-A100"].result == "MATCH"
+    assert rows["SKU-C300"].result == "FAIL"
+
+
+def test_direct_matcher_rejects_matching_negative_quantities_and_prices():
+    po, grn, inv = valid_docs()
+    for document in (po, grn, inv):
+        document.update(lines=[{"line_number": 1, "sku": "SKU-A100", "quantity": -1,
+                                "unit_price": -1, "line_total": 1}], total=1, lines_sum=1)
+
+    report = three_way_match(po, grn, inv)
+    assert report.result == "FAIL"
+    assert report.line_results[0].result == "FAIL"
+    assert any("aantal moet een eindig getal" in issue for issue in report.line_results[0].issues)
+    assert any("stukprijs moet een eindig getal" in issue for issue in report.line_results[0].issues)
+
+
+def test_direct_matcher_rejects_negative_split_before_aggregation():
+    po, grn, inv = valid_docs()
+    first = inv["lines"][0]
+    inv["lines"][:1] = [
+        {**first, "quantity": first["quantity"] + 1,
+         "line_total": first["line_total"] + first["unit_price"]},
+        {**first, "quantity": -1, "line_total": -first["unit_price"]},
+    ]
+
+    report = three_way_match(po, grn, inv)
+    rows = {row.sku: row for row in report.line_results}
+    assert report.result == "FAIL"
+    assert rows["SKU-A100"].result == "FAIL"
+    assert rows["SKU-A100"].inv_qty == first["quantity"]
+    assert rows["SKU-B200"].result == "MATCH"
+
+
+@pytest.mark.parametrize("value", [-1, float("nan"), MAX_AMOUNT + 1])
+def test_direct_matcher_rejects_invalid_supplied_optional_amount(value):
+    po, grn, inv = valid_docs()
+    grn["lines"][0]["unit_price"] = value
+
+    report = three_way_match(po, grn, inv)
+    assert report.result == "FAIL"
+    assert any("stukprijs moet een eindig getal" in issue for issue in report.line_results[0].issues)
+
+
+def test_direct_matcher_rejects_negative_optional_receipt_total():
+    po, grn, inv = valid_docs()
+    grn["total"] = -1
+
+    report = three_way_match(po, grn, inv)
+    assert report.result == "FAIL"
+    assert "Goederenontvangst bevat geen geldig niet-negatief documenttotaal." in report.header_issues
 
 def test_json_po_sample_matches_csv_documents():
     report = three_way_match(

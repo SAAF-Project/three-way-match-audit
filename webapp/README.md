@@ -96,6 +96,8 @@ De match faalt dicht (*no silent pass*): een controle die niet kan worden uitgev
 
 De matcher geeft ook `FAIL` op alle regels van de datavalidatie. Dat vangnet geldt voor wie de matcher direct aanroept, zonder de parser.
 
+Gebruik bij een directe aanroep van `three_way_match()` dezelfde documentvelden als in het JSON-voorbeeld. Vul `total` alleen in als het brondocument een bedrag vermeldt. De matcher berekent een ontbrekend totaal uit de beschikbare regeltotalen en vergelijkt een vermeld PO- of factuurtotaal met de regelsom zodra alle regeltotalen beschikbaar zijn. Een goederenontvangst mag zonder prijsgegevens en totaal worden verwerkt. Voor auditreplay leest `parse_document()` elk origineel bestand voordat de matcher de drie documenten vergelijkt.
+
 **HTTP:**
 
 - Content-Security-Policy zonder inline scripts of styles;
@@ -131,7 +133,8 @@ curl -X POST http://127.0.0.1:8000/api/match \
 "Match uitvoeren" stuurt de bestanden naar `POST /match/explain`. Dat draait eerst de gewone regelgebaseerde match (Run 1, in Python, met uw toleranties): dat is het oordeel. Daarna volgt, alleen als `GEMINI_API_KEY` is gezet, een adviserende beoordeling door Google Gemini:
 
 - het model mag één keer de match draaien met eigen toleranties (Run 2, begrensd tot 0–1);
-- zijn toelichting wordt tegen een schema gecontroleerd en afgekeurd als die het oordeel van Run 1 tegenspreekt;
+- de zichtbare toelichting bevat de vereiste JSON-velden. Interne modelredenering blijft buiten het advies. De toelichting wordt afgekeurd als die het oordeel van Run 1 tegenspreekt;
+- bij een onvolledig modelantwoord of ontbrekende Run 2 verschijnt alleen de onderbouwde regelgebaseerde uitkomst en de melding over de AI-status;
 - de voettekst en de downloadbare audittrail (`audit_trail.json`, met SHA-256-hashes van de invoer) zeggen of er gegevens naar Google zijn gestuurd.
 
 Zonder sleutel wordt niets verstuurd en toont de pagina alleen de regelgebaseerde match. JSON-variant: `POST /api/match/explain`. Er is geen rate limiting; elke aanroep met sleutel kost quotum bij Google.

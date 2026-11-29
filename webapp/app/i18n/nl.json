@@ -121,11 +121,14 @@
     "field_unit_price": "stukprijs",
     "field_line_total": "regeltotaal",
     "missing_doc_number": "{doc} bevat geen documentnummer.",
+    "empty_document": "{doc} bevat geen regels om te vergelijken.",
     "missing_po_ref": "{doc} bevat geen PO-referentie.",
     "missing_supplier": "{doc} bevat geen leveranciersnaam.",
     "missing_total": "{doc} bevat geen documenttotaal en geen regeltotalen.",
+    "invalid_total": "{doc} bevat geen geldig niet-negatief documenttotaal.",
     "total_vs_lines": "{doc}: vermeld totaal {total} wijkt af van de som van de regels {lines_sum}.",
     "value_missing": "{doc}: {field} ontbreekt of is geen geldig getal.",
+    "amount_out_of_range": "{doc}: {field} moet een eindig getal tussen 0 en 10^12 zijn.",
     "line_arithmetic": "{doc}: aantal × stukprijs ({qty} × {price} = {expected}) komt niet overeen met regeltotaal {total}.",
     "dup_price_differs": "{doc}: artikel staat op meerdere regels met verschillende stukprijzen: {prices}."
   }

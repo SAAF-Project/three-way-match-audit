@@ -33,6 +33,7 @@ DEFAULT_LINE_TOTAL_TOLERANCE = 0.01  # € on per-line amount
 # Upper bound for every tolerance. A tolerance this wide already makes the
 # check meaningless; above it the match would pass almost anything.
 MAX_TOLERANCE = 100.0
+MAX_AMOUNT = 1e12
 
 # Float noise allowance, so 3 × 0.10 equals 0.30 even with a zero tolerance.
 _EPS = 1e-9
@@ -50,9 +51,11 @@ DEFAULT_MESSAGES: dict[str, str] = {
 
     "po_missing_number":     "PO bevat geen inkoopordernummer.",
     "missing_doc_number":    "{doc} bevat geen documentnummer.",
+    "empty_document":       "{doc} bevat geen regels om te vergelijken.",
     "missing_po_ref":        "{doc} bevat geen PO-referentie.",
     "missing_supplier":      "{doc} bevat geen leveranciersnaam.",
     "missing_total":         "{doc} bevat geen documenttotaal en geen regeltotalen.",
+    "invalid_total":         "{doc} bevat geen geldig niet-negatief documenttotaal.",
     "po_ref_grn_differs":    "PO-referentie op goederenontvangst wijkt af: '{grn_po}' vs PO '{po_num}'.",
     "po_ref_inv_differs":    "PO-referentie op factuur wijkt af: '{inv_po}' vs PO '{po_num}'.",
     "supplier_inconsistent": "Leveranciernaam is niet consistent tussen documenten: {names}.",
@@ -63,6 +66,7 @@ DEFAULT_MESSAGES: dict[str, str] = {
     "line_missing_inv":      "Regel ontbreekt op de factuur.",
     "line_missing_grn":      "Regel ontbreekt op de goederenontvangst.",
     "value_missing":         "{doc}: {field} ontbreekt of is geen geldig getal.",
+    "amount_out_of_range":   "{doc}: {field} moet een eindig getal tussen 0 en 10^12 zijn.",
     "line_arithmetic":       "{doc}: aantal × stukprijs ({qty} × {price} = {expected}) komt niet overeen met regeltotaal {total}.",
     "dup_price_differs":     "{doc}: artikel staat op meerdere regels met verschillende stukprijzen: {prices}.",
     "qty_billed_vs_po":      "Gefactureerd aantal wijkt af van PO: {inv_qty} vs {po_qty}.",
@@ -79,9 +83,11 @@ DEFAULT_MESSAGES: dict[str, str] = {
 _HEADER_FAIL_KEYS = frozenset({
     "po_missing_number",
     "missing_doc_number",
+    "empty_document",
     "missing_po_ref",
     "missing_supplier",
     "missing_total",
+    "invalid_total",
     "po_ref_grn_differs",
     "po_ref_inv_differs",
     "supplier_inconsistent",
@@ -181,21 +187,22 @@ def three_way_match(
     line_total_tolerance: float = DEFAULT_LINE_TOTAL_TOLERANCE,
     messages: dict[str, str] | None = None,
 ) -> MatchReport:
+    """Match canonical documents and derive any unstated totals from their rows."""
     price_tolerance = validate_tolerance("price_tolerance", price_tolerance)
     qty_tolerance = validate_tolerance("qty_tolerance", qty_tolerance)
     total_tolerance = validate_tolerance("total_tolerance", total_tolerance)
     line_total_tolerance = validate_tolerance("line_total_tolerance", line_total_tolerance)
     msgs = {**DEFAULT_MESSAGES, **(messages or {})}
 
-    header_entries = _check_header(po, grn, inv, msgs, total_tolerance)
+    header_entries, totals = _check_header(po, grn, inv, msgs, total_tolerance)
     header_issues = [e["text"] for e in header_entries]
     header_has_fail = any(e["key"] in _HEADER_FAIL_KEYS for e in header_entries)
 
     # Build line lookup by sku, falling back to line_number.
     tol = {"price": price_tolerance, "line_total": line_total_tolerance}
-    po_lines, po_row_issues = _index_lines(po.get("lines", []), "PO", tol, msgs)
-    grn_lines, grn_row_issues = _index_lines(grn.get("lines", []), "GRN", tol, msgs)
-    inv_lines, inv_row_issues = _index_lines(inv.get("lines", []), "INVOICE", tol, msgs)
+    po_lines, po_row_issues = _index_lines(po.get("lines") or [], "PO", tol, msgs)
+    grn_lines, grn_row_issues = _index_lines(grn.get("lines") or [], "GRN", tol, msgs)
+    inv_lines, inv_row_issues = _index_lines(inv.get("lines") or [], "INVOICE", tol, msgs)
 
     all_keys = list(dict.fromkeys(list(po_lines) + list(grn_lines) + list(inv_lines)))
     line_results: list[LineResult] = []
@@ -229,9 +236,7 @@ def three_way_match(
                     row_issues=row_issues)
         line_results.append(lr)
 
-    po_total = _finite(po.get("total"))
-    grn_total = _finite(grn.get("total"))
-    inv_total = _finite(inv.get("total"))
+    po_total, grn_total, inv_total = totals["PO"], totals["GRN"], totals["INVOICE"]
     disc: float | None = None
     if po_total is not None and inv_total is not None:
         disc = round(inv_total - po_total, 2)
@@ -251,9 +256,9 @@ def three_way_match(
         grn_total=grn_total,
         inv_total=inv_total,
         totals_discrepancy=disc,
-        po=_doc_meta(po),
-        grn=_doc_meta(grn),
-        inv=_doc_meta(inv),
+        po=_doc_meta(po, po_total),
+        grn=_doc_meta(grn, grn_total),
+        inv=_doc_meta(inv, inv_total),
     )
 
 
@@ -261,16 +266,8 @@ def three_way_match(
 # Header checks
 # ---------------------------------------------------------------------------
 def _check_header(po, grn, inv, msgs: dict[str, str],
-                  total_tolerance: float = DEFAULT_TOTAL_TOLERANCE) -> list[dict[str, str]]:
-    """Return a list of {"key": <msg_key>, "text": <formatted text>} entries.
-
-    Keeping the key alongside the text means severity rollup is driven by
-    identifier instead of by searching the (now translatable) text.
-
-    Every reference the match relies on must be present: an empty PO
-    reference or supplier would otherwise skip its consistency check and
-    let unrelated documents pass as a match.
-    """
+                  total_tolerance: float) -> tuple[list[dict[str, str]], dict[str, float | None]]:
+    """Return keyed header findings and checked document totals."""
     entries: list[dict[str, str]] = []
 
     def add(key: str, **vars) -> None:
@@ -299,6 +296,8 @@ def _check_header(po, grn, inv, msgs: dict[str, str],
 
     suppliers = []
     for d, fallback in ((po, "PO"), (grn, "GRN"), (inv, "INVOICE")):
+        if not d.get("lines"):
+            add("empty_document", doc=doc(d, fallback))
         name = _text(d.get("supplier"))
         if not name:
             add("missing_supplier", doc=doc(d, fallback))
@@ -307,20 +306,31 @@ def _check_header(po, grn, inv, msgs: dict[str, str],
     if len({" ".join(s.casefold().split()) for s in suppliers}) > 1:
         add("supplier_inconsistent", names=" / ".join(suppliers))
 
-    # Totals: the PO and invoice need one, and a stated total must agree with
-    # the lines in the same document.
-    for d, fallback in ((po, "PO"), (inv, "INVOICE")):
-        total = _finite(d.get("total"))
-        if total is None:
-            add("missing_total", doc=doc(d, fallback))
+    # A supplied amount is a declaration. The matcher alone derives totals
+    # from rows, so caller-provided aggregates cannot decide what we check.
+    totals: dict[str, float | None] = {}
+    for d, fallback in ((po, "PO"), (grn, "GRN"), (inv, "INVOICE")):
+        line_totals = [_num(line, "line_total") for line in d.get("lines") or []]
+        known = [amount for amount in line_totals if amount is not None and 0 <= amount <= MAX_AMOUNT]
+        row_sum = round(sum(known), 2) if known else None
+        declared = d.get("total")
+        if declared is None or declared == "":
+            totals[fallback] = row_sum
+            if row_sum is None and fallback != "GRN":
+                add("missing_total", doc=doc(d, fallback))
             continue
-        lines_sum = _finite(d.get("lines_sum"))
-        if d.get("total_stated") and lines_sum is not None \
-                and abs(total - lines_sum) > total_tolerance + _EPS:
+        total = _finite(declared)
+        if total is None or not 0 <= total <= MAX_AMOUNT:
+            totals[fallback] = None
+            add("invalid_total", doc=doc(d, fallback))
+            continue
+        totals[fallback] = total
+        if (fallback != "GRN" and row_sum is not None and len(known) == len(line_totals)
+                and abs(total - row_sum) > total_tolerance + _EPS):
             add("total_vs_lines", doc=doc(d, fallback),
-                total=_eur(total), lines_sum=_eur(lines_sum))
+                total=_eur(total), lines_sum=_eur(row_sum))
 
-    return entries
+    return entries, totals
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +360,10 @@ def _index_lines(
         qty = _num(line, "quantity")
         price = _num(line, "unit_price")
         total = _num(line, "line_total")
+        for field_name, value in (("quantity", qty), ("unit_price", price), ("line_total", total)):
+            if line.get(field_name) is not None and (value is None or not 0 <= value <= MAX_AMOUNT):
+                issues.setdefault(key, []).append(("FAIL", msgs["amount_out_of_range"].format(
+                    doc=doc, field=msgs[f"field_{field_name}"])))
         if qty is not None and price is not None and total is not None:
             expected = round(qty * price, 2)
             if abs(expected - total) > tol["line_total"] + _EPS:
@@ -515,13 +529,13 @@ def _eur(v: float) -> str:
     return f"€{v:,.2f}"
 
 
-def _doc_meta(d: dict[str, Any]) -> dict[str, Any]:
+def _doc_meta(d: dict[str, Any], total: float | None) -> dict[str, Any]:
     return {
         "document_type": d.get("document_type"),
         "document_number": d.get("document_number"),
         "po_number": d.get("po_number"),
         "supplier": d.get("supplier"),
         "date": d.get("date"),
-        "total": _finite(d.get("total")),
-        "line_count": len(d.get("lines", [])),
+        "total": total,
+        "line_count": len(d.get("lines") or []),
     }
