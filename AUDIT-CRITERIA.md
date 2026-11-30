@@ -66,7 +66,7 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 
 **Release control**
 
-- [code] REL-01 The manual release uses the approved upstream and fork commits and the approved destination. A missing second-person approval, a stale advertised target, a changed upstream observed before transfer or a non-fast-forward update blocks publication. A result is verified only when the fork readback matches the approved commit. See `tools/tests/test_sync_fork.py` for the local Git cases. Release-environment configuration and the downstream deployment require separate evidence.
+- [code] REL-01 The manual release uses the approved upstream and fork commits and the approved destination. A missing second-person approval, a stale advertised target, a changed upstream observed before transfer or a non-fast-forward update blocks publication. The final source and fork readbacks must match the approved commit to verify the result. See `tools/tests/test_sync_fork.py` for the local Git cases. Release-environment configuration and the downstream deployment require separate evidence.
 
 ## 4. Good output / never do
 

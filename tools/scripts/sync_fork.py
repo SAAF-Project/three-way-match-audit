@@ -85,6 +85,8 @@ def publish(checkout, upstream, fork, source, target):
     if branch_head(checkout, fork) != target:
         raise ReleaseError("The fork branch no longer matches the approved starting commit.")
     if source == target:
+        if branch_head(checkout, upstream) != source:
+            raise ReleaseError("The upstream branch moved while checking the approved no-op.")
         return "Already at the approved commit. No push attempted."
 
     try:
@@ -119,11 +121,17 @@ def publish(checkout, upstream, fork, source, target):
                 raise ReleaseError("Git did not report one fast-forward to the approved commit.")
             if branch_head(checkout, fork) != source:
                 raise ReleaseError("The fork readback differs from the approved commit.")
+            observed_upstream = branch_head(checkout, upstream)
         except (subprocess.CalledProcessError, OSError, ReleaseError) as error:
             raise ReleaseError(
-                "Fork revision not verified after the push attempt. Check the fork before a new dispatch."
+                "Release state not verified after the push attempt. Check the fork before a new dispatch."
             ) from error
-    return "The fork readback matches the approved commit."
+    if observed_upstream != source:
+        raise ReleaseError(
+            "The fork received the approved commit, but upstream moved during transfer. "
+            "Review the release before a new dispatch."
+        )
+    return "The source and fork readback match the approved commit."
 
 
 def main():

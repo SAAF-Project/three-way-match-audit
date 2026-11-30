@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,20 @@ class ForkReleaseTests(unittest.TestCase):
         self.set_head(self.fork, self.source)
         self.assertIn("No push attempted", self.release(target=self.source))
 
+    def test_approved_noop_checks_upstream_again(self):
+        self.set_head(self.fork, self.source)
+        real_head = sync_fork.branch_head
+
+        def branch_head(checkout, remote):
+            if remote == self.fork:
+                self.set_head(self.upstream, self.middle)
+            return real_head(checkout, remote)
+
+        with patch.object(sync_fork, "branch_head", side_effect=branch_head):
+            with self.assertRaisesRegex(sync_fork.ReleaseError, "checking the approved no-op"):
+                self.release(target=self.source)
+        self.assertEqual(real_head(self.checkout, self.fork), self.source)
+
     def test_source_drift_before_start(self):
         self.set_head(self.upstream, self.middle)
         with self.assertRaisesRegex(sync_fork.ReleaseError, "upstream branch no longer matches"):
@@ -108,6 +123,24 @@ class ForkReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(sync_fork.ReleaseError, "not verified"):
             self.release()
         self.assertEqual(sync_fork.branch_head(self.checkout, self.fork), self.middle)
+
+    def test_source_advance_after_pre_push_transfers_only_approved_commit(self):
+        tree = self.git(self.checkout, "rev-parse", "HEAD^{tree}").strip()
+        future = self.git(self.checkout, "commit-tree", tree, "-p", self.source,
+                          "-m", "Source advance after approval").strip()
+        self.git(self.checkout, "push", self.upstream, f"{future}:refs/heads/future")
+        hook = Path(self.fork) / "hooks/pre-receive"
+        hook.write_text(
+            "#!/bin/sh\n"
+            "unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n"
+            f"git --git-dir={shlex.quote(self.upstream)} update-ref {sync_fork.BRANCH} {future} {self.source}\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o700)
+        with self.assertRaisesRegex(sync_fork.ReleaseError, "upstream moved during transfer"):
+            self.release()
+        self.assertEqual(sync_fork.branch_head(self.checkout, self.fork), self.source)
+        self.assertEqual(sync_fork.branch_head(self.checkout, self.upstream), future)
 
     def test_fork_divergence_is_rejected(self):
         tree = self.git(self.checkout, "rev-parse", "HEAD^{tree}").strip()

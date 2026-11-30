@@ -77,20 +77,24 @@ repository. Reviewers check the exact revisions and the destination in the run
 title. The workflow requires a recorded environment approval from someone other
 than the requester.
 
-Before enabling use, arrange the `fork-release` environment with required
-reviewers, self-review disabled and a deployment branch policy for `master`.
-Set `APPROVED_FORK_SYNC_TOKEN` at environment scope with access limited to the
-intended fork and the permissions needed to update its contents and workflows.
+Before enabling use, arrange the `fork-release` environment with named human
+reviewers, self-review and administrator bypass disabled, and a deployment branch
+policy for `master`. At cutover, revoke the legacy fork credential and remove the
+`FORK_SYNC_TOKEN` entry at every scope that made it available to this repository.
+Verify the old credential is revoked so historical workflow revisions cannot use
+it. Set `APPROVED_FORK_SYNC_TOKEN` at environment scope with access limited to
+the intended fork and the permissions needed to update its contents and workflows.
 The default destination is `vvsodrs/three-way-match-audit`. If the maintainer sets
 `FORK_REPO` for a different fork, the approved dispatch destination must match it.
 Confirm the fork's deployment behavior with its maintainer before the first run.
 
 The workflow verifies both branch tips, checks ancestry, and performs one
-ordinary fast-forward with a final target readback. The Git hook rechecks the
-source and the target Git advertised to the client. A source update racing the
-final read cannot replace the approved bytes. Independent repositories cannot
-provide a single atomic snapshot of both refs. After a failed or interrupted
-attempt, inspect the fork before deciding whether to make a fresh dispatch.
+ordinary fast-forward with source and target readbacks. The Git hook rechecks
+the source and the target Git advertised to the client. An upstream update
+during transfer may leave the fork at the approved commit and returns a result
+for manual review. Independent repositories cannot provide a single atomic
+snapshot of both refs. After a failed or interrupted attempt, inspect the fork
+before deciding whether to make a fresh dispatch.
 
 Run the offline release tests with
 `GIT_ALLOW_PROTOCOL=file python -m unittest discover -s tools/tests -p test_sync_fork.py`.
