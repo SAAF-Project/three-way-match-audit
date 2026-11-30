@@ -59,7 +59,7 @@ class ForkReleaseTests(unittest.TestCase):
         return patch.object(sync_fork, "git", side_effect=git_with_race)
 
     def test_exact_fast_forward_and_readback(self):
-        self.assertIn("readback matches", self.release())
+        self.assertEqual("The source and fork readback match the approved commit.", self.release())
         self.assertEqual(sync_fork.branch_head(self.checkout, self.fork), self.source)
         self.assertEqual(self.git(self.root, "-C", self.fork, "tag").strip(), "")
 
