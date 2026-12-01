@@ -63,7 +63,7 @@ Open http://127.0.0.1:8000 and run a demo with the synthetic files in [`webapp/s
 
 The code follows the SAAF command allowlist (`regulatory/guardrails/allowed-commands.md` in the main SAAF-Project repo). The Python code in this repo runs no shell commands and does not `pip install` at runtime. The `curl` examples in `webapp/README.md` are calls a user makes to the webapp's API; the tool itself does not run them.
 
-The contribution scanner checks files selected by the base branch's Customs policy. Once the policy is on the base branch, that scope includes the checked-in advisory prompt and judgement instructions. The Python tests cover the matching and advisory contracts with synthetic uploads and a fake provider.
+The contribution scanner checks files selected by the base branch's [Customs policy](./customs.toml). The scope includes the checked-in advisory prompt, judgement instructions and `.github/workflows/*.yml` / `.github/workflows/*.yaml`. This policy must reach the base branch before a workflow-only contribution can use that coverage. Customs inspects their text; it does not execute or certify the workflows. The Python tests cover the matching and advisory contracts with synthetic uploads and a fake provider.
 
 ## Release
 
