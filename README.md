@@ -61,13 +61,45 @@ Open http://127.0.0.1:8000 and run a demo with the synthetic files in [`webapp/s
 
 ## Guardrails
 
-The code follows the SAAF command allowlist (`regulatory/guardrails/allowed-commands.md` in the main SAAF-Project repo). The Python code in this repo runs no shell commands and does not `pip install` at runtime. The `curl` examples in `webapp/README.md` are calls a user makes to the webapp's API; the tool itself does not run them.
+The webapp follows the SAAF command allowlist (`regulatory/guardrails/allowed-commands.md` in the main SAAF-Project repo). Its runtime invokes no shell commands or package installer. The `curl` examples in `webapp/README.md` are calls a user makes to the webapp's API. The separately approved release tool invokes Git with explicit arguments.
 
 The contribution scanner checks files selected by the base branch's [Customs policy](./customs.toml). The scope includes the checked-in advisory prompt, judgement instructions and `.github/workflows/*.yml` / `.github/workflows/*.yaml`. This policy must reach the base branch before a workflow-only contribution can use that coverage. Customs inspects their text; it does not execute or certify the workflows. The Python tests cover the matching and advisory contracts with synthetic uploads and a fake provider.
 
 ## Release
 
-Pushes to `master` run the test and standards jobs. Fork sync is a separate manual action. Its GitHub operation syncs the current upstream `master`; dispatch alone does not bind a deployment to an approved commit. Check the destination and current upstream revision as part of release approval.
+Thanks to the contributors to #39–#42 for preserving the split between tests and
+fork publication. This follow-up was prepared with AI assistance for the SAAF
+symposium on 8 December 2026.
+
+Pushes to `master` run tests and standards. The separate **Sync fork** workflow
+takes an approved upstream commit, an expected fork commit and the destination
+repository. Reviewers check the exact revisions and the destination in the run
+title. The workflow requires a recorded environment approval from someone other
+than the requester.
+
+Before enabling use, arrange the `fork-release` environment with named human
+reviewers, self-review and administrator bypass disabled, and a deployment branch
+policy for `master`. At cutover, revoke the legacy fork credential and remove the
+`FORK_SYNC_TOKEN` entry at every scope that made it available to this repository.
+Verify the old credential is revoked so historical workflow revisions cannot use
+it. Set `APPROVED_FORK_SYNC_TOKEN` at environment scope with access limited to
+the intended fork and the permissions needed to update its contents and workflows.
+The default destination is `vvsodrs/three-way-match-audit`. If the maintainer sets
+`FORK_REPO` for a different fork, the approved dispatch destination must match it.
+Confirm the fork's deployment behavior with its maintainer before the first run.
+
+The workflow verifies both branch tips, checks ancestry, and performs one
+ordinary fast-forward with source and target readbacks. The Git hook rechecks
+the source and the target Git advertised to the client. An upstream update
+during transfer may leave the fork at the approved commit and returns a result
+for manual review. Independent repositories cannot provide a single atomic
+snapshot of both refs. After a failed or interrupted attempt, inspect the fork
+before deciding whether to make a fresh dispatch.
+
+Run the offline release tests with
+`GIT_ALLOW_PROTOCOL=file python -m unittest discover -s tools/tests -p test_sync_fork.py`.
+They use temporary repositories. A host configuration check and the downstream
+deployment remain separate from this test.
 
 ## License and contact
 

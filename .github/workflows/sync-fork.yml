@@ -1,21 +1,21 @@
-# Keeps the fork vvsodrs/three-way-match-audit in step with this repository.
-#
-# A separately authorised workflow_dispatch asks GitHub to update the fork's
-# master from current upstream, the same as the "Sync fork" button.
-# A push to the fork's master in turn triggers its Vercel deployment.
-#
-# Setup (once):
-#   1. Create a fine-grained personal access token with access to only
-#      vvsodrs/three-way-match-audit and the permissions
-#      "Contents: Read and write" and "Workflows: Read and write"
-#      (the second is needed because this file itself is synced).
-#   2. Save it in this repository as the Actions secret FORK_SYNC_TOKEN.
-#   3. Optional: set the Actions variable FORK_REPO to sync a different fork.
-
 name: Sync fork
+run-name: Fork release ${{ inputs.approved_source }} to ${{ inputs.fork }} from ${{ inputs.expected_target }}
 
 on:
   workflow_dispatch:
+    inputs:
+      approved_source:
+        description: Full source commit SHA approved for transfer
+        required: true
+        type: string
+      expected_target:
+        description: Full fork master SHA approved as the starting point
+        required: true
+        type: string
+      fork:
+        description: Approved fork owner/repository
+        required: true
+        type: string
 
 permissions: {}
 
@@ -25,21 +25,36 @@ concurrency:
 
 jobs:
   sync:
-    # The fork receives this file too; only run it in the upstream repository.
-    if: github.repository == 'SAAF-Project/three-way-match-audit'
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
-      FORK_REPO: ${{ vars.FORK_REPO || 'vvsodrs/three-way-match-audit' }}
+    if: github.repository == 'SAAF-Project/three-way-match-audit' && github.ref == 'refs/heads/master' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: fork-release
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: Check token
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Read recorded environment approval
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Secret FORK_SYNC_TOKEN is not set. See the setup notes at the top of .github/workflows/sync-fork.yml."
-            exit 1
-          fi
-
-      - name: Update the fork's master from upstream
-        run: |
-          gh api --method POST "repos/$FORK_REPO/merge-upstream" -f branch=master \
-            --jq '"\(.merge_type): \(.message)"'
+          umask 077
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            > "$RUNNER_TEMP/fork-release-approvals.json"
+      - name: Transfer the approved revision
+        env:
+          APPROVED_SOURCE: ${{ inputs.approved_source }}
+          EXPECTED_TARGET: ${{ inputs.expected_target }}
+          APPROVED_FORK: ${{ inputs.fork }}
+          FORK_REPO: ${{ vars.FORK_REPO || 'vvsodrs/three-way-match-audit' }}
+          GH_TOKEN: ${{ secrets.APPROVED_FORK_SYNC_TOKEN }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_ALLOW_PROTOCOL: https
+        run: python -I tools/scripts/sync_fork.py "$RUNNER_TEMP/fork-release-approvals.json"

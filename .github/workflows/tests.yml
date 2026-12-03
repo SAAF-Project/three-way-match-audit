@@ -40,6 +40,9 @@ jobs:
           python -m pip freeze
       - name: Run synthetic tests without provider credentials
         run: env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS python -m pytest -q
+      - name: Exercise the fork release against local Git fixtures
+        working-directory: .
+        run: GIT_ALLOW_PROTOCOL=file python -m unittest discover -s tools/tests -p test_sync_fork.py
 
   standards:
     runs-on: ubuntu-latest

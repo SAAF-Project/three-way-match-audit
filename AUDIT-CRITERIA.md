@@ -64,6 +64,10 @@ The auditor uploads a purchase order, a goods receipt and an invoice (CSV or JSO
 - [code] CO-5.2 Given an AI run, the result page and the audit trail name the provider and model the data went to; without a key, the pages say nothing is sent.
 - [code] CO-5.3 Given any match result, the response carries `Cache-Control: no-store` and the security headers (CSP, `X-Frame-Options`, `nosniff`).
 
+**Release control**
+
+- [code] REL-01 The manual release uses the approved upstream and fork commits and the approved destination. A missing second-person approval, a stale advertised target, a changed upstream observed before transfer or a non-fast-forward update blocks publication. The final source and fork readbacks must match the approved commit to verify the result. See `tools/tests/test_sync_fork.py` for the local Git cases. Release-environment configuration and the downstream deployment require separate evidence.
+
 ## 4. Good output / never do
 
 | # | A correct output MUST contain | # | The agent must NEVER |
