@@ -94,3 +94,19 @@ jobs:
     uses: SAAF-Project/customs/.github/workflows/customs-reusable.yml@8df44f3c01706cf7df63ea3fab55fcd4bc86644f
     with:
       customs-ref: 4c96ee5a553269eb367216adba13c27b5b7dda3d
+
+  saaf-pr-gate:
+    runs-on: ubuntu-latest
+    if: always() && github.event_name == 'pull_request'
+    needs: [webapp, standards, contribution-scan]
+    steps:
+      - name: Require each check to succeed
+        env:
+          WEBAPP_RESULT: ${{ needs.webapp.result }}
+          STANDARDS_RESULT: ${{ needs.standards.result }}
+          CUSTOMS_RESULT: ${{ needs.contribution-scan.result }}
+        run: |
+          printf 'webapp=%s standards=%s customs=%s\n' "$WEBAPP_RESULT" "$STANDARDS_RESULT" "$CUSTOMS_RESULT"
+          test "$WEBAPP_RESULT" = success &&
+          test "$STANDARDS_RESULT" = success &&
+          test "$CUSTOMS_RESULT" = success
