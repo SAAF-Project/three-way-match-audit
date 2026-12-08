@@ -91,6 +91,6 @@ jobs:
 
   contribution-scan:
     if: github.event_name == 'pull_request'
-    uses: SAAF-Project/customs/.github/workflows/customs-reusable.yml@8df44f3c01706cf7df63ea3fab55fcd4bc86644f
+    uses: SAAF-Project/customs/.github/workflows/customs-reusable.yml@7429a4493f282ea6f5ccdaec61b796cc6a21496b
     with:
       customs-ref: 4c96ee5a553269eb367216adba13c27b5b7dda3d
